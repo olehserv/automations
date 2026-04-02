@@ -1,0 +1,225 @@
+{
+  "name": "Notion → Local Markdown Backup",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "a1000001-0000-0000-0000-000000000001",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "resource": "page",
+        "operation": "search",
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "a1000002-0000-0000-0000-000000000002",
+      "name": "Notion: Get All Pages",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [440, 300],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Track the last run time via Static Data\nconst staticData = $getWorkflowStaticData('global');\nconst lastRun = staticData.lastRun\n  ? new Date(staticData.lastRun)\n  : new Date(0); // First run — process all pages\n\n// Store current run time\nstaticData.lastRun = new Date().toISOString();\n\nconst results = [];\n\nfor (const item of $input.all()) {\n  const page = item.json;\n\n  // Skip deleted and archived pages\n  if (page.in_trash || page.is_archived || page.archived) continue;\n\n  // Skip pages unchanged since last run\n  const editedTime = new Date(page.last_edited_time);\n  if (editedTime <= lastRun) continue;\n\n  // Collect title from all title segments\n  const titleParts = page.properties?.title?.title || [];\n  const title = titleParts.map(t => t.plain_text).join('').trim() || 'Untitled';\n\n  // Sanitize filename (remove forbidden characters)\n  const filename = title\n    .replace(/[/\\\\:*?\"<>|]/g, '-')  // OS-forbidden characters\n    .replace(/–|—/g, '-')            // em/en dash\n    .replace(/\\s+/g, ' ')            // double spaces\n    .trim();\n\n  results.push({\n    json: {\n      pageId: page.id,\n      title,\n      filename,\n      lastEditedTime: page.last_edited_time,\n      createdTime: page.created_time,\n      url: page.url,\n      parentType: page.parent?.type || 'unknown',\n    }\n  });\n}\n\nif (results.length === 0) {\n  return [{ json: { _noChanges: true, message: 'Nothing changed since last run' } }];\n}\n\nconsole.log(`Changed pages found: ${results.length}`);\nreturn results;"
+      },
+      "id": "a1000003-0000-0000-0000-000000000003",
+      "name": "Filter Changed Pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-no-changes",
+              "leftValue": "={{ $json._noChanges }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000004-0000-0000-0000-000000000004",
+      "name": "Has Changes?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.notion.com/v1/blocks/' + $json.pageId + '/children?page_size=100' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000005-0000-0000-0000-000000000005",
+      "name": "Get Page Blocks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 200],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get page metadata from the previous node\nconst meta = $('Filter Changed Pages').item.json;\nconst blocks = $input.item.json.results || [];\n\n// Helper function — converts rich_text array to plain string\nconst getText = (richText) =>\n  (richText || []).map(t => t.plain_text).join('');\n\n// Helper function — adds Markdown formatting (bold, italic, code)\nconst getFormattedText = (richText) =>\n  (richText || []).map(t => {\n    let text = t.plain_text;\n    if (!text) return '';\n    if (t.annotations?.code) text = `\\`${text}\\``;\n    if (t.annotations?.bold) text = `**${text}**`;\n    if (t.annotations?.italic) text = `*${text}*`;\n    if (t.annotations?.strikethrough) text = `~~${text}~~`;\n    if (t.href) text = `[${text}](${t.href})`;\n    return text;\n  }).join('');\n\nconst lines = [];\n\n// --- YAML Frontmatter ---\nlines.push('---');\nlines.push(`title: \"${meta.title.replace(/\"/g, '\\\\\"')}\"`);\nlines.push(`notion_id: \"${meta.pageId}\"`);\nlines.push(`created: \"${meta.createdTime}\"`);\nlines.push(`last_edited: \"${meta.lastEditedTime}\"`);\nlines.push(`url: \"${meta.url}\"`);\nlines.push(`parent_type: \"${meta.parentType}\"`);\nlines.push('---');\nlines.push('');\n\n// --- Title ---\nlines.push(`# ${meta.title}`);\nlines.push('');\n\n// --- Content Blocks ---\nfor (const block of blocks) {\n  const type = block.type;\n  const content = block[type];\n  if (!content) continue;\n\n  switch (type) {\n    case 'heading_1':\n      lines.push(`# ${getFormattedText(content.rich_text)}`); break;\n    case 'heading_2':\n      lines.push(`## ${getFormattedText(content.rich_text)}`); break;\n    case 'heading_3':\n      lines.push(`### ${getFormattedText(content.rich_text)}`); break;\n    case 'paragraph': {\n      const text = getFormattedText(content.rich_text);\n      lines.push(text || ''); break;\n    }\n    case 'bulleted_list_item':\n      lines.push(`- ${getFormattedText(content.rich_text)}`); break;\n    case 'numbered_list_item':\n      lines.push(`1. ${getFormattedText(content.rich_text)}`); break;\n    case 'to_do': {\n      const checked = content.checked ? 'x' : ' ';\n      lines.push(`- [${checked}] ${getFormattedText(content.rich_text)}`); break;\n    }\n    case 'toggle':\n      lines.push(`<details><summary>${getFormattedText(content.rich_text)}</summary></details>`); break;\n    case 'quote':\n      lines.push(`> ${getFormattedText(content.rich_text)}`); break;\n    case 'callout': {\n      const icon = content.icon?.emoji || content.icon?.custom_emoji?.name || '💡';\n      lines.push(`> ${icon} ${getFormattedText(content.rich_text)}`); break;\n    }\n    case 'code': {\n      const lang = content.language || '';\n      lines.push(`\\`\\`\\`${lang}`);\n      lines.push(getText(content.rich_text));\n      lines.push('\\`\\`\\`'); break;\n    }\n    case 'divider':\n      lines.push('---'); break;\n    case 'child_page':\n      lines.push(`📄 **${content.title}**`); break;\n    case 'image': {\n      const url = content.type === 'external' ? content.external?.url : content.file?.url;\n      const caption = getText(content.caption) || 'image';\n      if (url) lines.push(`![${caption}](${url})`); break;\n    }\n    case 'bookmark': {\n      const caption = getText(content.caption) || content.url;\n      lines.push(`[${caption}](${content.url})`); break;\n    }\n    case 'table_of_contents':\n      lines.push('*[Table of Contents]*'); break;\n    default: {\n      const fallback = getText(content.rich_text || []);\n      if (fallback) lines.push(fallback);\n    }\n  }\n\n  lines.push('');\n}\n\nreturn [{\n  json: {\n    filename: meta.filename,\n    title: meta.title,\n    markdown: lines.join('\\n'),\n  }\n}];"
+      },
+      "id": "a1000006-0000-0000-0000-000000000006",
+      "name": "Blocks → Markdown",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Convert Markdown text to binary format for writing to file\nconst { filename, markdown } = $input.item.json;\n\nconst base64 = Buffer.from(markdown, 'utf8').toString('base64');\n\nreturn [{\n  json: { filename },\n  binary: {\n    data: {\n      data: base64,\n      mimeType: 'text/markdown',\n      fileName: filename + '.md',\n      fileExtension: 'md',\n    }\n  }\n}];"
+      },
+      "id": "a1000007-0000-0000-0000-000000000007",
+      "name": "Prepare Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1640, 200]
+    },
+    {
+      "parameters": {
+        "fileName": "=/backup/{{ $json.filename }}.md",
+        "options": {}
+      },
+      "id": "a1000008-0000-0000-0000-000000000008",
+      "name": "Write .md File",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [1880, 200]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Notion: Get All Pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notion: Get All Pages": {
+      "main": [
+        [
+          {
+            "node": "Filter Changed Pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Changed Pages": {
+      "main": [
+        [
+          {
+            "node": "Has Changes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Changes?": {
+      "main": [
+        [
+          {
+            "node": "Get Page Blocks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Get Page Blocks": {
+      "main": [
+        [
+          {
+            "node": "Blocks → Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Blocks → Markdown": {
+      "main": [
+        [
+          {
+            "node": "Prepare Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Binary": {
+      "main": [
+        [
+          {
+            "node": "Write .md File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1"
+}
