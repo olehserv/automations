@@ -1,14 +1,15 @@
-version: "3.8"
-
 services:
   n8n:
-    image: n8nio/n8n
+    image: n8nio/n8n:1.123.28
     container_name: n8n
     restart: unless-stopped
     ports:
       - "5678:5678"
     environment:
-      - GENERIC_TIMEZONE=Europe/Kiev
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - GENERIC_TIMEZONE=Europe/Kyiv
       - TZ=Europe/Kiev
       - N8N_WORKFLOW_STATICDATA_PRUNE=false
     volumes:
@@ -18,14 +19,14 @@ services:
       - ./workflows:/workflows
 
       # ======================================================
-      # Set GDRIVE_BACKUP_PATH in .env file
+      # Set BACKUP_PATH in .env file
       # ======================================================
-      - ${GDRIVE_BACKUP_PATH}:/backup
+      - ${BACKUP_PATH:?set BACKUP_PATH in .env}:/backup
 
     # Auto-import workflow on container start, then launch n8n
     entrypoint: >
       sh -c "
-        n8n import:workflow --input=/workflows/notion-backup-workflow.json &&
+        n8n import:workflow --input=/workflows/notion-backup-workflow.json --overwrite &&
         n8n start
       "
 
