@@ -1,10 +1,9 @@
 using System;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 
 // Configuration - REPLACE THESE VALUES
 const string TELEGRAM_BOT_TOKEN = "YOUR_TELEGRAM_BOT_TOKEN";
@@ -39,33 +38,37 @@ async Task MonitorAsync()
             var response = await httpClient.GetAsync(API_URL);
             var jsonString = await response.Content.ReadAsStringAsync();
             
-            // Use JsonSerializer with default options
-            var atms = JsonSerializer.Deserialize<Atm[]>(jsonString, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            });
+            // Parse using JsonNode to avoid reflection issues
+            var jsonArray = JsonNode.Parse(jsonString)?.AsArray();
             
-            if (atms == null || atms.Length == 0)
+            if (jsonArray == null || jsonArray.Count == 0)
             {
                 Console.WriteLine("No data received");
                 await Task.Delay(POLL_INTERVAL_MINUTES * 60 * 1000);
                 continue;
             }
             
-            foreach (var atm in atms)
+            foreach (var atmNode in jsonArray)
             {
-                if (monitoredAtmIds.Contains(atm.id))
+                var atmId = atmNode["id"]?.GetValue<int>() ?? 0;
+                
+                if (monitoredAtmIds.Contains(atmId))
                 {
-                    var currentBalance = atm.balances?.UAH ?? 0.0;
+                    var balancesNode = atmNode["balances"];
+                    var currentBalance = balancesNode?["UAH"]?.GetValue<double>() ?? 0.0;
                     
-                    if (previousBalances.TryGetValue(atm.id, out var prevBalance))
+                    var locationNode = atmNode["location"];
+                    var city = locationNode?["city"]?.GetValue<string>() ?? "Unknown";
+                    var place = locationNode?["place"]?.GetValue<string>() ?? "Unknown";
+                    
+                    if (previousBalances.TryGetValue(atmId, out var prevBalance))
                     {
                         if (currentBalance > prevBalance)
                         {
                             var increase = currentBalance - prevBalance;
                             var message = 
-                                "🚀 *ATM " + atm.id + " UAH Balance Increased!* 🚀\n\n" +
-                                "📍 *Location:* " + atm.location.city + ", " + atm.location.place + "\n" +
+                                "🚀 *ATM " + atmId + " UAH Balance Increased!* 🚀\n\n" +
+                                "📍 *Location:* " + city + ", " + place + "\n" +
                                 "💰 *Previous Balance:* " + prevBalance + " UAH\n" +
                                 "💰 *Current Balance:* " + currentBalance + " UAH\n" +
                                 "⬆️ *Increase:* +" + increase + " UAH\n" +
@@ -75,8 +78,8 @@ async Task MonitorAsync()
                         }
                     }
                     
-                    previousBalances[atm.id] = currentBalance;
-                    Console.WriteLine("  ATM " + atm.id + ": UAH Balance = " + currentBalance);
+                    previousBalances[atmId] = currentBalance;
+                    Console.WriteLine("  ATM " + atmId + ": UAH Balance = " + currentBalance);
                 }
             }
         }
@@ -117,66 +120,4 @@ async Task SendTelegramNotification(string message)
     {
         Console.WriteLine("  Error sending Telegram notification: " + ex.Message);
     }
-}
-
-// Data model classes
-public class Atm
-{
-    public int id { get; set; }
-    public bool is_enabled { get; set; }
-    public long last_seen { get; set; }
-    public string currency_code { get; set; }
-    public string currency_symbol { get; set; }
-    public int is_cash_available { get; set; }
-    public int is_crypto_available { get; set; }
-    public Limits limits { get; set; }
-    public Location location { get; set; }
-    public Prices prices { get; set; }
-    public Balances balances { get; set; }
-}
-
-public class Limits
-{
-    public object daily { get; set; }
-    public object buy { get; set; }
-    public object sell { get; set; }
-}
-
-public class Location
-{
-    public string latitude { get; set; }
-    public string longitude { get; set; }
-    public string country { get; set; }
-    public string city { get; set; }
-    public string place { get; set; }
-}
-
-public class Prices
-{
-    public double bitcoin_sell_price { get; set; }
-    public double bitcoin_buy_price { get; set; }
-    public double bitcoin_sell_flat_fee { get; set; }
-    public double bitcoin_buy_flat_fee { get; set; }
-}
-
-public class Balances
-{
-    public double? PLN { get; set; }
-    public double? USD { get; set; }
-    public double? EUR { get; set; }
-    public double? GBP { get; set; }
-    public double? RON { get; set; }
-    public double? BGN { get; set; }
-    public double? TRY { get; set; }
-    public double? HRK { get; set; }
-    public double? UAH { get; set; }
-    public double? HUF { get; set; }
-    public double? PEN { get; set; }
-    public double? CLP { get; set; }
-    public double? BAM { get; set; }
-    public double? ZAR { get; set; }
-    public double? BRL { get; set; }
-    public double? MKD { get; set; }
-    public double? CZK { get; set; }
-    public double? CHF { get; set; }
 }
