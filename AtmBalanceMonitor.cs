@@ -23,6 +23,9 @@ using var telegramClient = new HttpClient();
 Console.WriteLine("ATM Balance Monitor started...");
 Console.WriteLine("Monitoring ATMs: " + string.Join(", ", monitoredAtmIds));
 
+// Start monitoring
+await MonitorAsync();
+
 async Task MonitorAsync()
 {
     while (true)
@@ -168,6 +171,3 @@ public class Balances
     public double? CZK { get; set; }
     public double? CHF { get; set; }
 }
-
-// Start monitoring
-await MonitorAsync();
