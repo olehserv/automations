@@ -12,13 +12,6 @@ const string TELEGRAM_CHAT_ID = "YOUR_CHAT_ID";
 const string API_URL = "https://shitcoins.club/atms/getAtmsData";
 const int POLL_INTERVAL_MINUTES = 1;
 
-// Configure JSON serializer options
-var jsonOptions = new JsonSerializerOptions
-{
-    PropertyNameCaseInsensitive = true,
-    TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-};
-
 // ATM IDs to monitor
 var monitoredAtmIds = new HashSet<int> { 1397, 1224 };
 
@@ -45,7 +38,12 @@ async Task MonitorAsync()
             
             var response = await httpClient.GetAsync(API_URL);
             var jsonString = await response.Content.ReadAsStringAsync();
-            var atms = JsonSerializer.Deserialize<Atm[]>(jsonString, jsonOptions);
+            
+            // Use JsonSerializer with default options
+            var atms = JsonSerializer.Deserialize<Atm[]>(jsonString, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
             
             if (atms == null || atms.Length == 0)
             {
