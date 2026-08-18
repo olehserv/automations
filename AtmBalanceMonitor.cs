@@ -1,12 +1,7 @@
-#!/usr/bin/dotnet-script
-// <Hint>dotnet-script</Hint>
-
 using System;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Threading;
 using System.Threading.Tasks;
-using System.Text.Json;
 using System.Collections.Generic;
 
 // Configuration - REPLACE THESE VALUES
@@ -19,7 +14,7 @@ const int POLL_INTERVAL_MINUTES = 1;
 var monitoredAtmIds = new HashSet<int> { 1397, 1224 };
 
 // Store previous balances
-var previousBalances = new Dictionary<int, decimal>();
+var previousBalances = new Dictionary<int, double>();
 
 // HTTP Clients
 using var httpClient = new HttpClient();
@@ -49,7 +44,7 @@ async Task MonitorAsync()
             {
                 if (monitoredAtmIds.Contains(atm.id))
                 {
-                    var currentBalance = atm.balances?.UAH ?? 0m;
+                    var currentBalance = atm.balances?.UAH ?? 0.0;
                     
                     if (previousBalances.TryGetValue(atm.id, out var prevBalance))
                     {
@@ -57,25 +52,25 @@ async Task MonitorAsync()
                         {
                             var increase = currentBalance - prevBalance;
                             var message = 
-                                $"🚀 *ATM {atm.id} UAH Balance Increased!* 🚀\n\n" +
-                                $"📍 *Location:* {atm.location.city}, {atm.location.place}\n" +
-                                $"💰 *Previous Balance:* {prevBalance} UAH\n" +
-                                $"💰 *Current Balance:* {currentBalance} UAH\n" +
-                                $"⬆️ *Increase:* +{increase} UAH\n" +
-                                $"🕒 *Time:* {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC";
+                                "🚀 *ATM " + atm.id + " UAH Balance Increased!* 🚀\n\n" +
+                                "📍 *Location:* " + atm.location.city + ", " + atm.location.place + "\n" +
+                                "💰 *Previous Balance:* " + prevBalance + " UAH\n" +
+                                "💰 *Current Balance:* " + currentBalance + " UAH\n" +
+                                "⬆️ *Increase:* +" + increase + " UAH\n" +
+                                "🕒 *Time:* " + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss") + " UTC";
                             
                             await SendTelegramNotification(message);
                         }
                     }
                     
                     previousBalances[atm.id] = currentBalance;
-                    Console.WriteLine($"  ATM {atm.id}: UAH Balance = {currentBalance}");
+                    Console.WriteLine("  ATM " + atm.id + ": UAH Balance = " + currentBalance);
                 }
             }
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error: {ex.Message}");
+            Console.WriteLine("Error: " + ex.Message);
         }
         
         await Task.Delay(POLL_INTERVAL_MINUTES * 60 * 1000);
@@ -86,7 +81,7 @@ async Task SendTelegramNotification(string message)
 {
     try
     {
-        var url = $"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage";
+        var url = "https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage";
         var content = new FormUrlEncodedContent(new[]
         {
             new KeyValuePair<string, string>("chat_id", TELEGRAM_CHAT_ID),
@@ -103,12 +98,12 @@ async Task SendTelegramNotification(string message)
         }
         else
         {
-            Console.WriteLine($"  Failed to send Telegram notification: {response.StatusCode} - {responseText}");
+            Console.WriteLine("  Failed to send Telegram notification: " + response.StatusCode + " - " + responseText);
         }
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"  Error sending Telegram notification: {ex.Message}");
+        Console.WriteLine("  Error sending Telegram notification: " + ex.Message);
     }
 }
 
@@ -150,13 +145,28 @@ public class Prices
     public double bitcoin_buy_price { get; set; }
     public double bitcoin_sell_flat_fee { get; set; }
     public double bitcoin_buy_flat_fee { get; set; }
-    // Other price properties omitted for brevity
 }
 
 public class Balances
 {
+    public double? PLN { get; set; }
+    public double? USD { get; set; }
+    public double? EUR { get; set; }
+    public double? GBP { get; set; }
+    public double? RON { get; set; }
+    public double? BGN { get; set; }
+    public double? TRY { get; set; }
+    public double? HRK { get; set; }
     public double? UAH { get; set; }
-    // Other balance properties omitted for brevity
+    public double? HUF { get; set; }
+    public double? PEN { get; set; }
+    public double? CLP { get; set; }
+    public double? BAM { get; set; }
+    public double? ZAR { get; set; }
+    public double? BRL { get; set; }
+    public double? MKD { get; set; }
+    public double? CZK { get; set; }
+    public double? CHF { get; set; }
 }
 
 // Start monitoring
